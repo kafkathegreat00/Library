@@ -1,0 +1,59 @@
+name: Build APK
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - name: Android scaffold
+        run: |
+          mv lib /tmp/lib-bak; mv pubspec.yaml /tmp/pubspec-bak; mv test /tmp/test-bak
+          flutter create --platforms=android --org com.salman --project-name library_app .
+          rm -rf lib test
+          mv /tmp/lib-bak lib; mv /tmp/pubspec-bak pubspec.yaml; mv /tmp/test-bak test
+          python3 - <<'PY'
+          import pathlib
+          p=pathlib.Path('android/app/src/main/AndroidManifest.xml'); s=p.read_text()
+          if 'INTERNET' not in s:
+              s=s.replace('<application','    <uses-permission android:name="android.permission.INTERNET"/>\n    <application',1)
+          s=s.replace('android:label="library_app"','android:label="Library"')
+          p.write_text(s)
+          # package name ebanglalibrary to update over native
+          for f in pathlib.Path('android').rglob('*'):
+              if f.is_file() and f.suffix in ('.kt','.kts','.xml','.gradle'):
+                  t=f.read_text(errors='ignore')
+                  if 'com.salman.library_app' in t:
+                      f.write_text(t.replace('com.salman.library_app','com.salman.ebanglalibrary'))
+          print(p.read_text())
+          PY
+      - name: Fonts
+        run: |
+          mkdir -p assets/fonts
+          base=https://github.com/google/fonts/raw/main/ofl
+          curl -L -o assets/fonts/HindSiliguri-Regular.ttf $base/hindsiliguri/HindSiliguri%5Bwght%5D.ttf
+          cp assets/fonts/HindSiliguri-Regular.ttf assets/fonts/HindSiliguri-Medium.ttf
+          cp assets/fonts/HindSiliguri-Regular.ttf assets/fonts/HindSiliguri-SemiBold.ttf
+          cp assets/fonts/HindSiliguri-Regular.ttf assets/fonts/HindSiliguri-Bold.ttf
+          curl -L -o assets/fonts/NotoSerifBengali-Regular.ttf $base/notoserifbengali/NotoSerifBengali%5Bwdth%2Cwght%5D.ttf
+          cp assets/fonts/NotoSerifBengali-Regular.ttf assets/fonts/NotoSerifBengali-SemiBold.ttf
+          cp assets/fonts/NotoSerifBengali-Regular.ttf assets/fonts/NotoSerifBengali-Bold.ttf
+          ls -lh assets/fonts
+      - run: flutter pub get
+      - run: flutter analyze
+      - run: flutter test
+      - run: flutter build apk --release
+      - uses: actions/upload-artifact@v4
+        with:
+          name: library-apk
+          path: build/app/outputs/flutter-apk/app-release.apk
